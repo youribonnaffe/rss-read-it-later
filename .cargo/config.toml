@@ -1,0 +1,7 @@
+[build]
+
+[target.arm-unknown-linux-gnueabi]
+linker = "/Users/lucile/youri/kindle/arm-unknown-linux-gnueabi/bin/arm-linux-gnueabi-gcc"
+
+[target.armv7-unknown-linux-gnueabihf]
+linker = "/Users/lucile/youri/kindle/armv7-unknown-linux-gnueabihf/bin/armv7-linux-gnueabihf-gcc"

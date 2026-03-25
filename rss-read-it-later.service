@@ -1,0 +1,24 @@
+[Unit]
+Description=RSS Read It Later Service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=osmc
+Group=osmc
+WorkingDirectory=/home/osmc/read-it-later
+ExecStart=/home/osmc/read-it-later/rss-read-it-later
+Restart=on-failure
+RestartSec=10s
+
+# Security settings
+NoNewPrivileges=true
+
+# Logging
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=rss-read-it-later
+
+[Install]
+WantedBy=multi-user.target
