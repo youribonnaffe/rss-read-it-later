@@ -69,8 +69,7 @@ fn fetch_title_from_url(url: &str) -> Option<String> {
 }
 
 async fn index() -> impl IntoResponse {
-    let body = format!(
-        "
+    let body = "
         <html>
         <head>
             <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">
@@ -86,7 +85,7 @@ async fn index() -> impl IntoResponse {
         </body>
         </html>
         "
-    );
+    .to_string();
     (
         [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
         Html(body.to_string()),
@@ -153,7 +152,7 @@ async fn add_url(
 
     // Only write header if file is new/empty
     if is_empty {
-        if let Err(e) = wtr.write_record(&["id", "url", "title", "added_at"]) {
+        if let Err(e) = wtr.write_record(["id", "url", "title", "added_at"]) {
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 format!("csv header write error: {}", e),
