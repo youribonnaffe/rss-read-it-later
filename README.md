@@ -4,6 +4,12 @@ A minimal, lightweight Rust service for managing a personal "read it later" list
 
 ## Usage
 
+### As a share sheet action on Apple devices
+
+_Work in progress_
+
+Using a shortcut to share a URL from your browser.
+
 ### Web Interface
 
 Visit `http://localhost:8282/` in your browser to use the simple form to add URLs.
