@@ -9,7 +9,6 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{File, OpenOptions},
-    io::{BufRead, BufReader, Write},
     net::SocketAddr,
     path::PathBuf,
     sync::Arc,
@@ -44,6 +43,7 @@ async fn main() {
     });
 
     let app = Router::new()
+        .route("/", get(index))
         .route("/add", get(add_url))
         .route("/feed.xml", get(get_feed))
         .with_state(state);
@@ -66,6 +66,32 @@ fn fetch_title_from_url(url: &str) -> Option<String> {
         .next()
         .and_then(|title_elem| title_elem.text().next())
         .map(|s: &str| s.trim().to_string())
+}
+
+async fn index() -> impl IntoResponse {
+    let body = format!(
+        "
+        <html>
+        <head>
+            <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">
+        </head>
+        <body>
+            <h1>
+                Read it later...
+            </h1>
+            <form action=\"/add\" method=\"get\">
+                <input type=\"text\" name=\"url\" placeholder=\"Enter URL\" />
+                <input type=\"submit\" value=\"Add\" />
+            </form>
+        </body>
+        </html>
+        "
+    );
+    (
+        [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+        Html(body.to_string()),
+    )
+        .into_response()
 }
 
 async fn add_url(
@@ -94,19 +120,19 @@ async fn add_url(
         added_at: Utc::now().to_rfc3339(),
     };
 
-    let json_line = match serde_json::to_string(&item) {
-        Ok(line) => line,
-        Err(e) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("serialization error: {}", e),
-            )
-                .into_response()
-        }
+    let _guard = state.lock.lock().await;
+
+    // Check if file is empty to decide whether to write header
+    let file_exists = state.file_path.exists();
+    let is_empty = if file_exists {
+        std::fs::metadata(&state.file_path)
+            .map(|m| m.len() == 0)
+            .unwrap_or(true)
+    } else {
+        true
     };
 
-    let _guard = state.lock.lock().await;
-    let mut file = match OpenOptions::new()
+    let file = match OpenOptions::new()
         .create(true)
         .append(true)
         .open(&state.file_path)
@@ -121,16 +147,50 @@ async fn add_url(
         }
     };
 
-    if let Err(e) = writeln!(file, "{}", json_line) {
+    let mut wtr = csv::WriterBuilder::new()
+        .has_headers(false)
+        .from_writer(file);
+
+    // Only write header if file is new/empty
+    if is_empty {
+        if let Err(e) = wtr.write_record(&["id", "url", "title", "added_at"]) {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("csv header write error: {}", e),
+            )
+                .into_response();
+        }
+    }
+
+    if let Err(e) = wtr.serialize(&item) {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
-            format!("write error: {}", e),
+            format!("csv write error: {}", e),
+        )
+            .into_response();
+    }
+
+    if let Err(e) = wtr.flush() {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("flush error: {}", e),
         )
             .into_response();
     }
 
     let body = format!(
-        "<html><body><h1><i>{}</i> saved to read it later!</h1></body></html>",
+        "
+        <html>
+        <head>
+            <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">
+        </head>
+        <body>
+            <h1>
+                <i>{}</i> saved to read it later!
+            </h1>
+        </body>
+        </html>
+        ",
         item.title
     );
     (
@@ -150,16 +210,12 @@ async fn get_feed(state: axum::extract::State<Arc<AppState>>) -> Response {
         }
     };
 
-    let reader = BufReader::new(file);
+    let mut rdr = csv::Reader::from_reader(file);
     let mut items = Vec::new();
 
-    for line in reader.lines().flatten() {
-        if let Ok(item) = serde_json::from_str::<Item>(&line) {
-            items.push(item);
-        }
+    for item in rdr.deserialize().flatten() {
+        items.insert(0, item);
     }
-
-    items.sort_by(|a, b| b.added_at.cmp(&a.added_at));
 
     let rss = generate_rss(items);
     ([(header::CONTENT_TYPE, "application/rss+xml")], rss).into_response()
@@ -176,7 +232,7 @@ fn generate_rss(items: Vec<Item>) -> String {
     rss += "<description>Simple RSS read-it-later items</description>\n";
     rss += &format!("<lastBuildDate>{}</lastBuildDate>\n", last_build_date);
 
-    for item in items.into_iter().take(100) {
+    for item in items.into_iter().take(1000) {
         rss += "<item>\n";
         rss += &format!("<title>{}</title>\n", xml_escape(&item.title));
         rss += &format!("<link>{}</link>\n", xml_escape(&item.url));
